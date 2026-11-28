@@ -1,35 +1,51 @@
-﻿# Contributing Guidelines
+# Contributing to All-In-One Skills
 
-## Security Practices
+Thank you for contributing! This project welcomes improvements to templates, platform support, agent logic, and documentation.
 
-1. **Secret Management**: Use GitHub Secrets for sensitive data. Configure in your repository settings.
+## How to Contribute
 
-2. **Code Reviews**: All pull requests must include security reviews. Focus on:
-   - Input validation
-   - Secure storage practices
-   - Proper error handling
+1. **Fork** the repository
+2. **Create a branch**: `git checkout -b feat/your-feature`
+3. **Make changes** with clear, focused commits
+4. **Test locally**: `npm link` and run commands
+5. **Push and open PR**
 
-3. **Dependency Checks**: Run 
-pm audit regularly and fix vulnerabilities.
+## Areas to Contribute
 
-4. **Input Validation**: Sanitize all user inputs and validate all external data sources.
+| Area | Files | Examples |
+|------|-------|----------|
+| **New templates** | `src/generators/templates/` | Add Flutter, Tauri, SvelteKit, FastAPI |
+| **Platform support** | `src/build/pipeline.js` | Add Railway, Render, Fly.io, Cloudflare |
+| **Agent improvements** | `src/agents/` | Better parsing, task division, validation |
+| **Security** | `.github/workflows/` | Additional scans, supply chain checks |
+| **Documentation** | `docs/`, `README.md` | Guides, examples, API docs |
 
-5. **Access Control**: Restrict repository access to necessary personnel and use two-factor authentication.
+## Code Style
 
-6. **Dependency Security**: Regularly update dependencies and monitor for security vulnerabilities.
+- ES Modules not required — CommonJS is fine
+- No external AI API dependencies (keep it local/offline-first)
+- Error handling: fail fast with clear messages
+- Security: never log tokens, sanitize inputs
 
-## Pull Request Process
+## Testing
 
-1. Fork the repository
-2. Create a feature branch
-3. Submit a pull request
-4. Request code review from security team
-5. Address any security concerns
-6. Merge with proper approval
+```bash
+# Run CLI smoke tests
+node src/index.js --help
+node src/index.js init "test app" --dry-run
+node src/index.js build --platform web --dry-run
+node src/index.js token store -s test -t abc
+node src/index.js token get -s test
+```
 
-## Security Testing
+## Commit Convention
 
-- Run automated security scans before merging
-- Test with common attack patterns
-- Validate input sanitization
-- Check for potential vulnerabilities in generated code
+- `feat:` new feature/template
+- `fix:` bug fix
+- `docs:` documentation only
+- `refactor:` code restructuring
+- `security:` security improvement
+
+## License
+
+By contributing, you agree your contributions are licensed under MIT.
