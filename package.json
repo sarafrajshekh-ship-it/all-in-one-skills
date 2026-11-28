@@ -1,0 +1,23 @@
+﻿{
+  "name": "all-in-one-skills",
+  "version": "1.0.0",
+  "description": "All-in-One Skills Repository - Comprehensive collection of skills and guides for building production-ready applications",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sarafrajshekh-ship-it/all-in-one-skills.git"
+  },
+  "keywords": ["skills", "guides", "development", "ai", "productivity"],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/sarafrajshekh-ship-it/all-in-one-skills/issues"
+  },
+  "homepage": "https://github.com/sarafrajshekh-ship-it/all-in-one-skills#readme",
+  "dependencies": {
+    "commander": "^12.0.0"
+  }
+}

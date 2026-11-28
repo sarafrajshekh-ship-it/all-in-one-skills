@@ -1,0 +1,23 @@
+﻿name: Security Checks
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  security-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: npm ci
+      - name: Run security audits
+        run: npm audit --production
+      - name: CodeQL Analysis
+        uses: github/codeql-action/analyze@v2
+      - name: Detect secrets
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          scan-options: '--exit-code'
