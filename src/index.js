@@ -15,7 +15,7 @@ program
   .command('skills')
   .description('Display skills documentation')
   .action(() => {
-    const skillsPath = path.join(__dirname, '../docs/e6b71f40-e15d-4303-8880-2a29a3214e44-ALL_IN_ONE_SKILLS.md');
+    const skillsPath = path.join(__dirname, '../docs/ALL_IN_ONE_SKILLS.md');
     try {
       const skillsContent = fs.readFileSync(skillsPath, 'utf8');
       console.log(skillsContent);
