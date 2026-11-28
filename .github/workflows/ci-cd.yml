@@ -1,0 +1,457 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main, develop ]
+  pull_request:
+    branches: [ main, develop ]
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Deploy after successful build'
+        type: boolean
+        default: false
+      platform:
+        description: 'Deployment platform'
+        type: choice
+        options: [vercel, netlify, expo, eas, docker, heroku, railway]
+        default: vercel
+
+env:
+  NODE_VERSION: '20.x'
+  NPM_VERSION: '10.x'
+
+jobs:
+  # ============================================
+  # LINT AND TYPE CHECK
+  # ============================================
+  lint:
+    name: Lint & Type Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npx eslint src/ --ext .js --max-warnings 0
+        continue-on-error: false
+
+      - name: Check formatting with Prettier
+        run: npx prettier --check src/
+        continue-on-error: false
+
+  # ============================================
+  # SECURITY SCANS
+  # ============================================
+  security:
+    name: Security Scans
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run npm audit
+        run: npm audit --production --audit-level=high
+        continue-on-error: false
+
+      - name: Run CodeQL Analysis
+        uses: github/codeql-action/analyze@v2
+        with:
+          languages: javascript
+
+      - name: Detect secrets with Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          scan-options: '--exit-code'
+
+      - name: Check for vulnerable dependencies
+        run: npx audit-ci --config audit-ci.json
+        continue-on-error: true
+
+  # ============================================
+  # UNIT TESTS
+  # ============================================
+  test:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test -- --coverage --passWithNoTests
+        env:
+          CI: true
+
+      - name: Upload coverage report
+        uses: codecov/codecov-action@v3
+        if: always()
+        with:
+          files: ./coverage/lcov.info
+          fail_ci_if_error: false
+
+      - name: Check test coverage thresholds
+        run: |
+          npx nyc check-coverage --lines 80 --functions 80 --branches 70 --statements 80
+        continue-on-error: false
+
+  # ============================================
+  # BUILD
+  # ============================================
+  build:
+    name: Build Project
+    runs-on: ubuntu-latest
+    needs: [lint, security, test]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Detect project type
+        id: detect
+        run: |
+          if [ -f package.json ]; then
+            if grep -q '"next"' package.json; then
+              echo "type=nextjs" >> $GITHUB_OUTPUT
+              echo "build_cmd=npm run build" >> $GITHUB_OUTPUT
+            elif grep -q '"react"' package.json && grep -q '"react-dom"' package.json; then
+              echo "type=react" >> $GITHUB_OUTPUT
+              echo "build_cmd=npm run build" >> $GITHUB_OUTPUT
+            elif grep -q '"expo"' package.json; then
+              echo "type=expo" >> $GITHUB_OUTPUT
+              echo "build_cmd=npx expo export" >> $GITHUB_OUTPUT
+            elif grep -q '"@angular/core"' package.json; then
+              echo "type=angular" >> $GITHUB_OUTPUT
+              echo "build_cmd=npm run build" >> $GITHUB_OUTPUT
+            elif grep -q '"vue"' package.json; then
+              echo "type=vue" >> $GITHUB_OUTPUT
+              echo "build_cmd=npm run build" >> $GITHUB_OUTPUT
+            elif [ -f Dockerfile ]; then
+              echo "type=docker" >> $GITHUB_OUTPUT
+              echo "build_cmd=docker build -t app ." >> $GITHUB_OUTPUT
+            else
+              echo "type=generic" >> $GITHUB_OUTPUT
+              echo "build_cmd=npm run build" >> $GITHUB_OUTPUT
+            fi
+          else
+            echo "type=unknown" >> $GITHUB_OUTPUT
+            echo "build_cmd=echo 'No package.json found'" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Build project
+        run: ${{ steps.detect.outputs.build_cmd }}
+        env:
+          CI: true
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            dist/
+            build/
+            .next/
+            *.apk
+            *.ipa
+            *.aab
+          retention-days: 7
+
+      - name: Save project type for deploy job
+        run: echo "PROJECT_TYPE=${{ steps.detect.outputs.type }}" >> $GITHUB_ENV
+
+  # ============================================
+  # DEPLOY - WEB (Vercel)
+  # ============================================
+  deploy-vercel:
+    name: Deploy to Vercel
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.VERCEL_TOKEN != ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: build-output
+          path: ./
+
+      - name: Deploy to Vercel
+        uses: amondnet/vercel-action@v25
+        with:
+          vercel-token: ${{ secrets.VERCEL_TOKEN }}
+          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
+          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
+          vercel-args: '--prod'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+
+  # ============================================
+  # DEPLOY - WEB (Netlify)
+  # ============================================
+  deploy-netlify:
+    name: Deploy to Netlify
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.NETLIFY_AUTH_TOKEN != ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: build-output
+          path: ./
+
+      - name: Deploy to Netlify
+        uses: nwtgck/actions-netlify@v2.1
+        with:
+          publish-dir: './dist'
+          production-branch: main
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          deploy-message: "Deploy from GitHub Actions"
+          enable-pull-request-comment: false
+          enable-commit-comment: true
+          overwrites-pull-request-comment: true
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+
+  # ============================================
+  # DEPLOY - MOBILE (Expo/EAS)
+  # ============================================
+  deploy-expo:
+    name: Deploy to Expo
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.EXPO_TOKEN != '' && env.PROJECT_TYPE == 'expo'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install EAS CLI
+        run: npm install -g eas-cli
+
+      - name: Configure EAS
+        run: |
+          echo "${{ secrets.EAS_PROJECT_CONFIG }}" > eas.json
+        env:
+          EAS_PROJECT_CONFIG: ${{ secrets.EAS_PROJECT_CONFIG }}
+
+      - name: Build and submit to Expo
+        run: |
+          eas build --platform all --profile production --non-interactive
+          eas submit --platform all --non-interactive
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_BUILD_PROFILE: production
+
+  # ============================================
+  # DEPLOY - MOBILE (EAS Build for iOS/Android)
+  # ============================================
+  deploy-eas:
+    name: Deploy with EAS
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.EAS_TOKEN != '' && (env.PROJECT_TYPE == 'expo' || env.PROJECT_TYPE == 'react-native')
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install EAS CLI
+        run: npm install -g eas-cli
+
+      - name: Login to Expo
+        run: eas login --token ${{ secrets.EAS_TOKEN }}
+
+      - name: Build for Android
+        if: secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY != ''
+        run: eas build --platform android --profile production --non-interactive --auto-submit
+        env:
+          EAS_TOKEN: ${{ secrets.EAS_TOKEN }}
+          GOOGLE_PLAY_SERVICE_ACCOUNT_KEY: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_KEY }}
+
+      - name: Build for iOS
+        if: secrets.APP_STORE_CONNECT_API_KEY != ''
+        run: eas build --platform ios --profile production --non-interactive --auto-submit
+        env:
+          EAS_TOKEN: ${{ secrets.EAS_TOKEN }}
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          APP_STORE_CONNECT_API_ISSUER: ${{ secrets.APP_STORE_CONNECT_API_ISSUER }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+
+  # ============================================
+  # DEPLOY - DOCKER
+  # ============================================
+  deploy-docker:
+    name: Deploy Docker Image
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.DOCKER_REGISTRY != '' && env.PROJECT_TYPE == 'docker'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Login to Docker Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ secrets.DOCKER_REGISTRY }}
+          username: ${{ secrets.DOCKER_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Extract metadata for Docker
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ secrets.DOCKER_REGISTRY }}/${{ secrets.DOCKER_IMAGE_NAME }}
+          tags: |
+            type=ref,event=branch
+            type=sha,prefix=
+            type=raw,value=latest,enable={{is_default_branch}}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # ============================================
+  # DEPLOY - HEROKU
+  # ============================================
+  deploy-heroku:
+    name: Deploy to Heroku
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.HEROKU_API_KEY != '' && secrets.HEROKU_APP_NAME != ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Deploy to Heroku
+        uses: akhileshns/heroku-deploy@v3.12.14
+        with:
+          heroku_api_key: ${{ secrets.HEROKU_API_KEY }}
+          heroku_app_name: ${{ secrets.HEROKU_APP_NAME }}
+          heroku_email: ${{ secrets.HEROKU_EMAIL }}
+          usedocker: true
+          docker_build_args: |
+            NODE_ENV=production
+
+  # ============================================
+  # DEPLOY - RAILWAY
+  # ============================================
+  deploy-railway:
+    name: Deploy to Railway
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.RAILWAY_TOKEN != '' && secrets.RAILWAY_PROJECT_ID != ''
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Railway CLI
+        run: npm install -g @railway/cli
+
+      - name: Deploy to Railway
+        run: railway up --project ${{ secrets.RAILWAY_PROJECT_ID }} --service ${{ secrets.RAILWAY_SERVICE_ID }} --detach
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+
+  # ============================================
+  # NOTIFICATIONS
+  # ============================================
+  notify:
+    name: Notify on Failure
+    runs-on: ubuntu-latest
+    needs: [lint, security, test, build, deploy-vercel, deploy-netlify, deploy-expo, deploy-eas, deploy-docker, deploy-heroku, deploy-railway]
+    if: failure()
+    steps:
+      - name: Send failure notification
+        run: |
+          echo "::error::CI/CD pipeline failed. Check the workflow run for details."
+          echo "Failed jobs: ${{ needs }}"
+        continue-on-error: true
+
+      - name: Create GitHub issue on failure
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data: issues } = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              labels: ['ci-failure']
+            });
+            
+            if (issues.length === 0) {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title: `CI/CD Pipeline Failure - ${context.runId}`,
+                body: `The CI/CD pipeline failed for commit ${context.sha}.\n\nWorkflow: ${context.workflow}\nRun: ${context.runUrl}\n\nPlease check the workflow run for details.`,
+                labels: ['ci-failure', 'automated']
+              });
+            }
