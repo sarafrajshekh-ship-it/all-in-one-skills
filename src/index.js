@@ -8,7 +8,7 @@ const program = new Command();
 program
   .name('all-in-one-skills')
   .description('All-in-One Skills CLI for app development')
-  .version('1.0.0');
+  .version('2.0.0');
 
 // Skills command - display skills documentation
 program
@@ -34,7 +34,7 @@ program
     console.log('Available guides:');
     files.filter(file => file.endsWith('.md')).forEach(file => {
       const name = file.replace('.md', '');
-      console.log(  - );
+      console.log('- ' + name);
     });
   });
 
