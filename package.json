@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "description": "All-in-One Skills Repository - Comprehensive collection of skills and guides for building production-ready applications",
   "main": "src/index.js",
+  "bin": {
+    "all-in-one-skills": "src/index.js"
+  },
   "scripts": {
     "start": "node src/index.js"
   },

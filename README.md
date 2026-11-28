@@ -16,29 +16,42 @@ A comprehensive collection of skills and guides for building production-ready ap
 
 ## Installation
 
-### CLI Usage
-Install globally or use npx:
+### NPM Installation
+Install globally using npm:
 
 `ash
 npm install -g all-in-one-skills
-# or
+`
+
+### NPX Installation
+Run directly with npx without installation:
+
+`ash
 npx all-in-one-skills
 `
 
-### Commands
+### CLI Commands
+
+Once installed, you can use the following commands:
 
 `ash
-all-in-one-skills skills  # View skills documentation
-all-in-one-skills guides  # View development guides
-all-in-one-skills build   # Build project using guides
+# View skills documentation
+all-in-one-skills skills
+
+# View development guides
+all-in-one-skills guides
+
+# Build project using guides
+all-in-one-skills build
 `
 
 ## Security Practices
 
 This repository includes built-in security features:
-- GitHub Actions security workflows
-- Automated vulnerability scanning
+- GitHub Actions security workflows for automated vulnerability scanning
 - Secret management guidelines
+- Dependency security checks
+- Code quality assurance
 
 For more details, see CONTRIBUTING.md.
 
